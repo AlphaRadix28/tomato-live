@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tomato Live · Delivery desk</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#22251c;background:#f8f7f2;font:15px/1.5 system-ui,sans-serif;--red:#ba3219;--line:#dedfd4}
+header,.row,nav,.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{padding:16px 5%;background:white;border-bottom:1px solid var(--line);gap:28px}
+strong{font-size:22px;letter-spacing:-1px}strong b{color:var(--red)}header svg{vertical-align:middle}
+a,button{cursor:pointer;color:inherit;font:inherit;font-weight:600;text-decoration:none}
+button,input{padding:11px 15px;border:1px solid var(--line);border-radius:8px;background:white;font-size:14px}
+button:hover,button[aria-current=true]{background:#fcece5;color:#932411}
+button:disabled{opacity:.5;cursor:default}button.primary{background:var(--red);color:white;border-color:var(--red)}
+nav button{border:none}header a{margin-left:auto}a:hover{text-decoration:underline}
+main{width:min(1180px,92%);margin:40px auto}h1,h2,p{margin:0}h1{font-size:clamp(30px,4vw,46px);letter-spacing:-.05em}h2{font-size:25px;letter-spacing:-.03em}
+small,.meta{font-size:13px;color:#67695d}small{display:block}label,.kicker{font-size:11px;text-transform:uppercase;letter-spacing:.14em;font-weight:750;color:#666857}
+.row{justify-content:space-between}.panel{background:white;border:1px solid var(--line);border-radius:16px;overflow:hidden;margin-top:20px}
+#desk{display:grid;grid-template-columns:32% 1fr}aside{border-right:1px solid var(--line)}article,#login{padding:26px}
+#login{max-width:540px;margin:10vh auto}input{min-width:0;flex:1}form p,#login input{margin:18px 0}#login input{display:block;width:100%}
+aside>div{padding:18px}#list{padding:0}#list button{width:100%;border:0;border-top:1px solid var(--line);border-radius:0;text-align:left;padding:21px 18px}
+#list button[aria-current=true]{box-shadow:inset 4px 0 var(--red)}#list small{margin-top:6px;font-weight:400}
+.tag{font-size:12px;color:#355b30;background:#eff4e7;padding:5px 9px;border-radius:5px}.wait{color:#805013;background:#fff2d8}
+#map{position:relative;background:#efeee4;border-radius:12px;margin:22px 0;overflow:hidden}
+#map svg{display:block;width:100%}#map small{position:absolute;bottom:8px;left:10px;background:#fffffff0;padding:3px 7px;border-radius:4px}
+.steps{display:flex;gap:6px;margin:22px 0}.steps span{flex:1;border-top:4px solid var(--line);padding-top:8px;font-size:12px;color:#65665c}.steps .done{border-color:#537447;color:#395832;font-weight:650}
+.actions{margin-top:14px}#error{color:#962611}#error:not(:empty),#answer:not(:empty){padding:12px 0}
+#support{border-top:1px solid var(--line);margin-top:22px;padding-top:14px}
+[hidden]{display:none!important}:focus-visible{outline:3px solid #a5341f;outline-offset:2px}
+@media(max-width:760px){main{margin:20px auto}header{gap:10px}nav{order:5;width:100%;gap:0}nav button{flex:1;padding:10px 3px;font-size:13px}#desk{display:block}aside{border:0;border-bottom:1px solid var(--line)}#list{display:flex;overflow:auto}#list button{min-width:216px;padding:14px}article,aside>div{padding:14px}.steps span{font-size:10px}#map small{font-size:10px}#map svg{min-height:180px}}
+</style>
+<header><strong><svg width="35" height="34" viewBox="0 0 38 38" aria-hidden="true"><path fill="#ce3920" d="M18 10C-3 2-3 35 18 35S40 2 18 10"/><path fill="#405b29" d="M18 9L12 1 21 6 29 3 24 10 30 14 19 12 11 16 13 10 7 6Z"/></svg> Tomato <b>Live</b></strong><nav hidden></nav><a href="/docs/">API docs ↗</a><button id="logout" hidden>Sign out</button></header>
+<main>
+<p id="error" role="alert"></p>
+<form id="login" class="panel"><div class="kicker">Delivery workspace</div><h1>Open your desk</h1><p>Use your account token to view orders and available actions.</p><label for="token">Bearer token</label><input id="token" type="password" autocomplete="off" required><button class="primary">Continue →</button></form>
+<section id="work" hidden>
+<div class="row"><div><div id="mode" class="kicker"></div><h1></h1></div><div id="gps" class="actions"></div></div>
+<div id="desk" class="panel"><aside><div class="row"><b>Recent orders</b><small id="count"></small></div><div id="list"></div>
+<div class="row"><button id="prev">Previous</button><button id="next">Next</button></div></aside>
+<article><div id="details"></div><div id="controls" class="actions"></div>
+<form hidden id="support"><b>Order support</b><div class="actions"><button type="button">Where is my order?</button><button type="button">Why is it late?</button></div>
+<div class="actions"><input aria-label="Question" placeholder="Ask about this delivery" required maxlength="240"><button class="primary">Ask</button></div><p id="answer" aria-live="polite"></p></form></article></div></section>
+</main>
+<script>
+const $=s=>document.querySelector(s)
+const views={admin:'Dispatch',restaurant:'Kitchen',rider:'Rider',customer:'Customer'}
+const labels={PLACED:'Placed',ACCEPTED:'Preparing',READY:'Ready',PICKED_UP:'Picked up',DELIVERED:'Delivered',CANCELLED:'Cancelled'}
+const short=id=>'#'+id.slice(0,6).toUpperCase()
+const time=t=>new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'})
+let keys,token,me,selected,page=0,orders=[],live,stream,busy=false,version=0,gpsTimer
+function error(e){$('#error').textContent=e.message}
+async function api(path,body,signal){
+  const session=version
+  const headers={Authorization:'Bearer '+token}
+  if(body) headers['Content-Type']='application/json'
+  const res=await fetch('/api/'+path,{headers,signal,method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,cache:'no-store'})
+  if(!res.ok){
+    if(res.status===401 && me && version===session) logout()
+    throw Error((await res.json()).error.message)
+  }
+  return signal?res.body:res.json()
+}
+function logout(){
+  version++
+  stream?.abort();stream=null
+  clearInterval(gpsTimer);gpsTimer=null;$('#controls').replaceChildren();me=token=live=null;orders=[];page=0
+  $('#work').hidden=$('#logout').hidden=true
+  $('#login').hidden=false
+  $('#answer').textContent=$('#support input').value=$('#token').value=''
+  $('#details').replaceChildren();$('#list').replaceChildren()
+}
+async function login(key){
+  logout()
+  const v=version
+  token=key
+  const user=await api('me')
+  if(v!==version)return
+  me=user
+  $('#error').textContent=''
+  $('#work').hidden=false;$('#login').hidden=true;$('#logout').hidden=!!keys
+  $('#mode').textContent=keys?'Local demo  /  Synthetic orders':'Signed in  /  '+short(me.id)
+  $('#work h1').textContent=views[me.role]+({admin:' board',restaurant:' tickets',rider:' route',customer:' tracking'})[me.role]
+  for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-current',b.textContent===views[me.role])
+  $('#gps').replaceChildren()
+  if(me.role==='rider'||keys){
+    const b=document.createElement('button')
+    $('#gps').append(b)
+    if(keys){
+      const update=()=>b.textContent=paused?'Resume demo GPS':'Pause demo GPS'
+      b.onclick=()=>{paused=!paused;update();if(!paused)pingDemo().catch(error)}
+      update()
+    }else{
+      b.textContent='Share location'
+      function stopSharing(){
+        clearInterval(gpsTimer)
+        gpsTimer=null
+        b.textContent='Share location'
+      }
+      b.onclick=()=>{
+        if(gpsTimer) return stopSharing()
+        if(!navigator.geolocation)return error(Error('Location unavailable'))
+        b.textContent='Stop sharing'
+        // Send only fresh fixes. Replaying a cached point would keep a silent rider online.
+        const timer=gpsTimer=setInterval(locate,5000)
+        function locate(){
+          navigator.geolocation.getCurrentPosition(position=>{
+            if(timer!==gpsTimer || v!==version || Date.now()-position.timestamp>5000)return
+            const {latitude:lat,longitude:lng}=position.coords
+            api('riders/'+me.id+'/location',{lat,lng}).catch(error)
+          },e=>{
+            if(timer!==gpsTimer || v!==version)return
+            error(e)
+            if(e.code===1)stopSharing()
+          },{timeout:4800,maximumAge:0})
+        }
+        locate()
+      }
+    }
+  }
+  await refresh()
+}
+function choose(id){
+  stream?.abort();live=null;selected=id
+  $('#answer').textContent=$('#support input').value=''
+  if(id&&me.role==='customer'){
+    stream=new AbortController()
+    track(id,stream.signal)
+  }
+  draw()
+}
+async function track(id,signal){
+  while(!signal.aborted){
+    try{
+      const body=await api('orders/'+id+'/track',null,signal)
+      let buf=''
+      for await(const part of body.pipeThrough(new TextDecoderStream())){
+        if(signal.aborted)return
+        buf+=part
+        const frames=buf.split('\n\n');buf=frames.pop()
+        for(const frame of frames){
+          const data=frame.split('\n').find(line=>line.startsWith('data: '))
+          if(!data)continue
+          live=JSON.parse(data.slice(6));draw()
+          if(['DELIVERED','CANCELLED'].includes(live.status))return
+        }
+      }
+    }catch(e){if(signal.aborted)return;error(e)}
+    if(signal.aborted)return
+    live=null;draw()
+    await new Promise(resolve=>setTimeout(resolve,2500))
+  }
+}
+let latest=0
+async function refresh(){
+  if(!me)return
+  const v=version,n=++latest
+  const result=await api('board?page='+page)
+  if(n!==latest||v!==version)return
+  orders=result.orders
+  $('#prev').disabled=!page;$('#next').disabled=!result.more
+  $('#prev').parentElement.hidden=!page&&!result.more
+  if(!orders.some(o=>o.id===selected)||me.role==='customer'&&!stream&&orders.length)choose(orders[0]?.id)
+  else draw()
+}
+function route(o){
+  const points=[[o.x,o.y],[o.dx,o.dy],[o.rx,o.ry]].filter(p=>p[0]!=null)
+  const xs=points.map(p=>p[0]),ys=points.map(p=>p[1])
+  const scale=Math.min(490/Math.max(.001,Math.max(...xs)-Math.min(...xs)),175/Math.max(.001,Math.max(...ys)-Math.min(...ys)))
+  const pos=([x,y])=>[330+(x-(Math.max(...xs)+Math.min(...xs))/2)*scale,145-(y-(Math.max(...ys)+Math.min(...ys))/2)*scale]
+  const [a,b,r]=[[o.x,o.y],[o.dx,o.dy],[o.rx,o.ry]].map(p=>p[0]==null?null:pos(p))
+  const marker=([x,y],label,c)=>'<g transform="translate('+x+' '+y+')"><circle r="11" fill="'+c+'" stroke="white" stroke-width="4"/><text y="-18" font-size="15" font-weight="700" text-anchor="middle" stroke="white" stroke-width="5" paint-order="stroke">'+label+'</text></g>'
+  return '<div id="map"><svg viewBox="0 0 660 290" role="img" aria-label="Schematic pickup and delivery positions"><defs><pattern id="grid" width="94" height="64" patternUnits="userSpaceOnUse" patternTransform="rotate(-18)"><rect width="94" height="64" fill="none" stroke="white" stroke-width="9"/><path d="M30 0V64" stroke="white" stroke-width="3"/></pattern></defs><path fill="#dbe5cc" d="M0 95L171 39 207 146 0 211ZM465 245L660 181V290H480Z"/><rect width="660" height="290" fill="url(#grid)"/><path d="M0 260L660 45M220 0L314 290" stroke="white" stroke-width="13"/><polyline fill="none" stroke="#b83319" stroke-width="4" stroke-linecap="round" stroke-dasharray="6 8" points="'+[a,r,b].filter(Boolean).join(' ')+'"/>'+marker(a,'Pickup','#24271d')+(b?marker(b,'Drop-off','#43652f'):'')+(r?marker(r,'Rider','#c53418'):'')+'</svg><small>Position sketch · No road directions</small></div>'
+}
+function state(o){
+  if(o.expires_at&&!o.rider_id)return 'Offer pending'
+  if(o.status==='READY')return o.rider_id?'Assigned':'Finding rider'
+  return labels[o.status]
+}
+function draw(){
+  $('#count').textContent=orders.length+' shown'
+  const list=$('#list')
+  const listing=orders.map(o=>'<button data-id="'+o.id+'" aria-current="'+(o.id===selected)+'"><span class="row">'+short(o.id)+'<span class="tag '+(o.status==='READY'&&!o.rider_id?'wait':'')+'">'+state(o)+'</span></span><small>'+time(o.created_at)+' · ₹'+o.total/100+(o.after_order?' · Second stop':'')+'</small></button>').join('')
+  if(list.innerHTML!==listing)list.innerHTML=listing
+  const current=orders.find(o=>o.id===selected)
+  const details=$('#details'),controls=$('#controls')
+  $('#support').hidden=!current||me.role!=='customer'
+  if(!current){details.textContent='No orders yet. New tickets will appear here.';controls.replaceChildren();return}
+  const o={...current,...live}
+  if(live){o.rx=live.location?.lng;o.ry=live.location?.lat;if(o.rider_id)o.expires_at=null}
+  const steps=Object.keys(labels).slice(0,5)
+  const progress=o.status==='CANCELLED'?'':'<div class="steps">'+steps.map((s,i)=>'<span class="'+(steps.indexOf(o.status)>=i?'done':'')+'">'+labels[s]+'</span>').join('')+'</div>'
+  const title=o.eta_minutes!=null?'About '+o.eta_minutes+' min':state(o)
+  const info=o.stale?'Rider signal lost · ETA unavailable':o.seen_at?'Last position '+time(o.seen_at):o.expires_at?'Offer expires '+time(o.expires_at):o.paid?'Payment received':'Awaiting payment'
+  details.innerHTML='<div class="row"><div><div class="kicker">Order '+short(o.id)+'</div><h2>'+title+'</h2></div><b>₹'+o.total/100+'</b></div>'+progress+route(o)+'<div class="row"><b>'+info+'</b><small>'+(o.after_order?'After '+short(o.after_order):o.surge?'Extended search · 7.5 km':o.rider_id?'Rider '+short(o.rider_id):'')+'</small></div><small>Pickup '+o.y.toFixed(4)+', '+o.x.toFixed(4)+(o.dx!=null?'　 /　 Drop-off '+o.dy.toFixed(4)+', '+o.dx.toFixed(4):'')+'</small>'
+  let action
+  if(me.role==='restaurant'&&o.paid)action={PLACED:['Accept ticket','ACCEPTED'],ACCEPTED:['Mark ready','READY']}[o.status]
+  if(me.role==='rider' && o.status==='PICKED_UP' && orders.some(other=>other.after_order===o.id && other.status==='READY')){
+    controls.textContent='Collect the second order before delivery.'
+    return
+  }
+  if(controls.firstChild?.nodeType===Node.TEXT_NODE)controls.replaceChildren()
+  if(me.role==='rider')action=o.offer_id?['Accept offer','offer']:o.after_order&&o.status==='PICKED_UP'?null:{READY:['Confirm pickup','PICKED_UP'],PICKED_UP:['Mark delivered','DELIVERED']}[o.status]
+  if(!action){controls.replaceChildren();return}
+  let b=controls.firstChild
+  if(!b){b=document.createElement('button');b.className='primary';controls.append(b)}
+  b.textContent=action[0];b.disabled=busy
+  b.onclick=async()=>{
+    const v=version
+    busy=true;b.disabled=true;$('#error').textContent=''
+    try{
+      if(o.offer_id)await api('riders/'+me.id+'/offers/'+o.offer_id+'/accept',{})
+      else await api('orders/'+o.id+'/status',{status:action[1]})
+    }catch(e){error(e)}
+    finally{busy=false;if(v===version)await refresh().catch(error)}
+  }
+}
+$('#list').onclick=e=>{const b=e.target.closest('button');if(b)choose(b.dataset.id)}
+$('#prev').onclick=()=>{if(page)page--;refresh().catch(error)}
+$('#next').onclick=()=>{page++;refresh().catch(error)}
+$('#logout').onclick=()=>{selected=null;logout()}
+$('#login').onsubmit=e=>{e.preventDefault();login($('#token').value.trim()).catch(error)}
+$('#support').onsubmit=async e=>{
+  e.preventDefault()
+  const id=selected,v=version,input=$('#support input')
+  if(!input.value.trim())return
+  $('#answer').textContent='Checking your order…'
+  try{
+    const data=await api('support/ask',{order_id:id,question:input.value})
+    if(v===version&&selected===id)$('#answer').textContent=data.answer
+  }catch(e){$('#answer').textContent='';error(e)}
+}
+for(const b of document.querySelectorAll('#support button[type=button]'))b.onclick=()=>{
+  $('#support input').value=b.textContent;$('#support').requestSubmit()
+}
+let paused=false,step=0
+async function pingDemo(){
+  if(paused)return
+  const t=(1-Math.cos(step++*.17))/2
+  const res=await fetch('/api/riders/'+keys.riderId+'/location',{method:'POST',
+    headers:{Authorization:'Bearer '+keys.rider,'Content-Type':'application/json'},
+    body:JSON.stringify({lat:12.9726+.006*t,lng:77.5966+.016*t})})
+  if(!res.ok)throw Error('Demo GPS unavailable')
+}
+setInterval(()=>{if(keys)pingDemo().catch(error)},5000)
+setInterval(()=>{if(me&&!busy)refresh().catch(error)},2000)
+async function studio(){
+  const res=await fetch('/studio')
+  if(!res.ok)return
+  keys=await res.json()
+  $('nav').hidden=false
+  for(const role in views){
+    const b=document.createElement('button')
+    b.textContent=views[role];b.onclick=()=>login(keys[role]).catch(error);$('nav').append(b)
+  }
+  await pingDemo()
+  await login(keys.admin)
+}
+if(location.host==='127.0.0.1:3080')studio().catch(error)
+</script></html>

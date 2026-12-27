@@ -1,0 +1,48 @@
+name: tomato-rehearsal
+x-app: &app
+  image: tomato-live:rehearsal
+  build: .
+  environment: &settings
+    DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?Run node scripts/setup.ts first}@db:5432/tomato
+services:
+  db:
+    image: postgis/postgis:16-3.5
+    platform: linux/amd64
+    environment:
+      POSTGRES_DB: tomato
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run node scripts/setup.ts first}
+    ports: ["127.0.0.1:55433:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d tomato"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  migrate:
+    <<: *app
+    command: ["node","src/migrate.ts"]
+    depends_on:
+      db: {condition: service_healthy}
+  api:
+    <<: *app
+    environment:
+      <<: *settings
+      JWT_SECRET: ${JWT_SECRET:?Generate local credentials}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?Generate local credentials}
+      ENABLE_EVAL_ACTORS: ${ENABLE_EVAL_ACTORS:-false}
+      ENABLE_BATCHING: ${ENABLE_BATCHING:-false}
+    ports: ["127.0.0.1:3081:3000"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:3000/health/ready').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+  worker:
+    <<: *app
+    environment:
+      <<: *settings
+      ENABLE_SURGE: ${ENABLE_SURGE:-false}
+    command: ["node","src/worker.ts"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}

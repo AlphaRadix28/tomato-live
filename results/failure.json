@@ -1,0 +1,92 @@
+{
+  "run": "failure",
+  "seed": 714,
+  "started": "2026-12-27T11:12:08.863Z",
+  "profile": {
+    "seed": 714,
+    "riders": 10,
+    "orders": 20,
+    "seconds": 70,
+    "drain": 55,
+    "acceptMs": 100
+  },
+  "batching": false,
+  "surge": false,
+  "batches": 0,
+  "submitted": 20,
+  "atWindow": {
+    "created": 20,
+    "paid": 20,
+    "ready": 20,
+    "offered": 20,
+    "assigned": 20,
+    "picked_up": 19,
+    "delivered": 16,
+    "cancelled": 0,
+    "outstanding": 4,
+    "queued": 0,
+    "held": 4
+  },
+  "final": {
+    "created": 20,
+    "paid": 20,
+    "ready": 20,
+    "offered": 20,
+    "assigned": 20,
+    "picked_up": 20,
+    "delivered": 20,
+    "cancelled": 0,
+    "outstanding": 0,
+    "queued": 0,
+    "held": 0
+  },
+  "elapsedSeconds": 80.2,
+  "terminalStreams": 20,
+  "pings": 152,
+  "pingHttpMs": {
+    "samples": 152,
+    "p50": 10.67,
+    "p95": 126.75,
+    "p99": 146.47
+  },
+  "pingToStreamMs": {
+    "samples": 61,
+    "p50": 8,
+    "p95": 10,
+    "p99": 10
+  },
+  "maxSampledLockWaiters": 0,
+  "maxSampledOverdueMs": 0,
+  "peak_slots": 2,
+  "expired": 2,
+  "offers": 22,
+  "violations": {
+    "overlapping_orders": 0,
+    "overlapping_slots": 0,
+    "overloaded_riders": 0,
+    "duplicate_winners": 0,
+    "late_accepts": 0,
+    "broken_deliveries": 0
+  },
+  "readyToOfferMs": {
+    "samples": 20,
+    "p50": 9.21,
+    "p95": 87.79,
+    "p99": 90.09
+  },
+  "offerToAcceptMs": {
+    "samples": 20,
+    "p50": 677.42,
+    "p95": 1059.06,
+    "p99": 1062.15
+  },
+  "ignored": 2,
+  "retries": 20,
+  "restarted": true,
+  "offlineObserved": true,
+  "codes": {
+    "200": 1035,
+    "201": 20
+  },
+  "errors": []
+}

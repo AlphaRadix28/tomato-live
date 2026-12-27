@@ -1,0 +1,38 @@
+{
+  "name": "tomato-live",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "simulate": "node --env-file-if-exists=.env scripts/simulate.ts",
+    "demo:support": "node --env-file-if-exists=.env scripts/demo-orders.ts --support",
+    "track": "node --env-file-if-exists=.env scripts/track.ts",
+    "worker": "node --env-file-if-exists=.env src/worker.ts",
+    "demo:dispatch": "node --env-file-if-exists=.env scripts/demo-orders.ts --dispatch",
+    "demo:tracking": "node --env-file-if-exists=.env scripts/demo-orders.ts --dispatch --track",
+    "bench:locations": "node --env-file-if-exists=.env scripts/bench-locations.ts",
+    "demo:orders": "node --env-file-if-exists=.env scripts/demo-orders.ts",
+    "start": "node --env-file-if-exists=.env src/server.ts",
+    "migrate": "node --env-file-if-exists=.env src/migrate.ts",
+    "test": "node --env-file-if-exists=.env --test tests/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "studio": "node --env-file-if-exists=.env scripts/studio.ts",
+    "check:release": "node --env-file-if-exists=.env scripts/check-release.ts"
+  },
+  "dependencies": {
+    "@fastify/rate-limit": "10.3.0",
+    "@fastify/swagger": "9.10.0",
+    "@fastify/swagger-ui": "6.1.5",
+    "fastify": "5.12.10",
+    "jose": "6.3.1",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "@types/pg": "8.23.1",
+    "typescript": "5.9.3"
+  }
+}
