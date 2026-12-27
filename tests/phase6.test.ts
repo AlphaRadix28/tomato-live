@@ -40,6 +40,10 @@ test('local intent model routes both intents and rejects unrelated topics',()=>{
     'How long is this delay?', 'Order running behind schedule', 'My food is late. Where is my order?',
     'Can you tell me why my pizza still hasn’t arrived?'])
     assert.equal(localTool(question),'get_delay_evidence')
+  assert.equal(localTool('Is my driver nearby yet?'),'get_order_snapshot')
+  assert.equal(localTool('Why is my driver not moving?'),'get_delay_evidence')
+  assert.equal(localTool('Where is my refund?'),'unsupported')
+  assert.equal(localTool('Why is my food cold?'),'unsupported')
   assert.equal(localTool('Can you change my address?'),'unsupported')
 })
 

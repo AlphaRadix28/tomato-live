@@ -4,13 +4,13 @@ import { randomBytes } from 'node:crypto'
 import { SignJWT } from 'jose'
 import { buildApp } from '../src/app.ts'
 import { auth } from '../src/auth.ts'
-import { database } from '../src/db.ts'
+import { isolatedDatabase } from './isolated.ts'
 
 process.env.JWT_SECRET = randomBytes(32).toString('hex')
 process.env.PAYMENT_WEBHOOK_SECRET = randomBytes(32).toString('hex')
 process.env.JWT_ISSUER = 'tomato-live'
 process.env.JWT_AUDIENCE = 'tomato-api'
-const pool = database()
+const pool = await isolatedDatabase()
 const app = await buildApp(pool, true)
 const url = '/api/eval/actors'
 const payload = { riders: 2, restaurants: 1, customers: 1, near: { lat: 12.97, lng: 77.59 }, rider_capacity: 2 }
@@ -18,7 +18,6 @@ const get = (url: string, token: string) =>
   app.inject({ url, headers: { authorization: 'Bearer ' + token } })
 after(async () => {
   await app.close()
-  await pool.end()
 })
 
 test('docs expose only active routes and hide the disabled hook', async () => {
@@ -49,9 +48,12 @@ test('missing and malformed JWTs are rejected', async () => {
   assert.equal((await get('/api/me', 'broken')).statusCode, 401)
 })
 
-test('live and ready detect a migrated database', async () => {
+test('readiness requires a recent dispatch poll', async () => {
   assert.equal((await app.inject('/health/live')).statusCode, 200)
-  assert.equal((await app.inject('/health/ready')).statusCode, 200)
+  for (const [age,status] of [[null,503],[21,503],[0,200]]) {
+    await pool.query("UPDATE worker_health SET last_poll=now()-make_interval(secs=>$1)",[age])
+    assert.equal((await app.inject('/health/ready')).statusCode,status)
+  }
 })
 
 test('real actors, menu, coordinates, slot counts and account boundaries', async t => {

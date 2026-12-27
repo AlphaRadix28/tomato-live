@@ -148,14 +148,18 @@ test('a failed worker rolls back the reservation and another worker can recover 
   // Force a failure after INSERT INTO offers, while recording the order event.
   await pool.query("ALTER TABLE order_events ADD CONSTRAINT simulate_failure CHECK (event_type <> 'OFFERED')")
   try {
-    await assert.rejects(dispatchOne(pool), { code: '23514' })
+    assert.equal(await dispatchOne(pool),true)
     assert.equal((await pool.query('SELECT 1 FROM offers')).rowCount,0)
-    assert.equal((await pool.query('SELECT 1 FROM dispatch_jobs WHERE order_id=$1',[id])).rowCount,1)
+    assert.equal((await pool.query('SELECT 1 FROM dispatch_jobs WHERE order_id=$1 AND due_at>now() AND attempts=1',[id])).rowCount,1)
   } finally {
     await pool.query('ALTER TABLE order_events DROP CONSTRAINT simulate_failure')
   }
+  const next = await ready()
   assert.equal(await dispatchOne(pool),true)
-  assert.equal((await list(a))[0].order_id,id)
+  assert.equal((await list(a))[0].order_id,next)
+  await pool.query('UPDATE dispatch_jobs SET due_at=now() WHERE order_id=$1',[id])
+  assert.equal(await dispatchOne(pool),true)
+  assert.ok((await list(a)).some((offer:{order_id:string})=>offer.order_id===id))
 })
 
 test('board scopes, private offer coordinates, parallel batch and ordered release',async()=>{

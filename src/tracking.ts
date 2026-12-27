@@ -3,16 +3,16 @@ import type { FastifyInstance } from 'fastify'
 import { ApiError, requireRole, type auth } from './auth.ts'
 
 type Row = {
-  id: string, status: string, total: number, paid: boolean, rider_id: string | null,
+  id: string, customer_id:string, status: string, total: number, paid: boolean, rider_id: string | null,
   seen_at: Date | null, remaining_ms: number | null, revision: string | null,
   lat: number | null, lng: number | null, metres: number | null
   as_of: Date, promised_at: Date | null, ready_at: Date | null,
   accepted_at: Date | null, assigned_at: Date | null
 }
 
-export async function snapshot(pool: Pool, id: string, customer: string, evidence = false) {
-  const { rows: [row] } = await pool.query<Row>(`
-    SELECT o.id,o.status,o.total,o.paid_at IS NOT NULL AS paid,
+async function readRows(pool: Pool, ids: string[], customers: string[], evidence: boolean) {
+  const { rows } = await pool.query<Row>(`
+    SELECT o.id,o.customer_id,o.status,o.total,o.paid_at IS NOT NULL AS paid,
       statement_timestamp() AS as_of,o.promised_at,o.ready_at,
       CASE WHEN $3 AND o.status='ACCEPTED' THEN (SELECT recorded_at FROM order_events
         WHERE order_id=o.id AND event_type='ACCEPTED' ORDER BY version DESC LIMIT 1) END AS accepted_at,
@@ -21,7 +21,11 @@ export async function snapshot(pool: Pool, id: string, customer: string, evidenc
       CASE WHEN o.status IN ('READY','PICKED_UP') THEN o.rider_id END AS rider_id,
       l.seen_at,l.revision,ST_Y(l.point::geometry) AS lat,ST_X(l.point::geometry) AS lng,
       greatest(0,ceil(extract(epoch FROM l.seen_at + interval '60 seconds' - statement_timestamp())*1000))::int AS remaining_ms,
-      CASE WHEN prior.id IS NOT NULL THEN
+      CASE WHEN EXISTS (SELECT FROM orders other WHERE other.rider_id=o.rider_id
+             AND other.status IN ('READY','PICKED_UP') AND other.id<>o.id
+             AND other.id IS DISTINCT FROM o.after_order AND other.after_order IS DISTINCT FROM o.id)
+             THEN NULL
+           WHEN prior.id IS NOT NULL THEN
              (CASE WHEN o.status='READY' OR prior.status='READY'
                THEN ST_Distance(l.point,o.pickup,false)+ST_Distance(o.pickup,prior.dropoff,false)
                ELSE ST_Distance(l.point,prior.dropoff,false) END)
@@ -29,9 +33,14 @@ export async function snapshot(pool: Pool, id: string, customer: string, evidenc
            WHEN o.status='READY' THEN ST_Distance(l.point,o.pickup,false)+ST_Distance(o.pickup,o.dropoff,false)
            ELSE ST_Distance(l.point,o.dropoff,false) END AS metres
     FROM orders o JOIN actors a ON a.id=o.customer_id AND a.enabled AND a.role='customer'
-    LEFT JOIN orders prior ON prior.id=o.after_order
+    LEFT JOIN orders prior ON prior.id=o.after_order AND prior.status IN ('READY','PICKED_UP')
     LEFT JOIN rider_locations l ON l.rider_id=o.rider_id AND o.status IN ('READY','PICKED_UP')
-    WHERE o.id=$1 AND o.customer_id=$2`,[id,customer,evidence])
+    JOIN unnest($1::uuid[], $2::uuid[]) AS requested(order_id,customer_id)
+      ON o.id=requested.order_id AND o.customer_id=requested.customer_id`,[ids,customers,evidence])
+  return rows
+}
+
+function formatSnapshot(row:Row | undefined) {
   if (!row) throw new ApiError(404,'NOT_FOUND','Order not found')
   const fresh = (row.remaining_ms ?? 0)>0
   const data = {
@@ -44,6 +53,11 @@ export async function snapshot(pool: Pool, id: string, customer: string, evidenc
   const {as_of,promised_at,ready_at,accepted_at,assigned_at}=row
   return {data, revision:row.revision, remaining:row.remaining_ms,
     evidence:{as_of,promised_at,ready_at,accepted_at,assigned_at}}
+}
+
+export async function snapshot(pool: Pool, id: string, customer: string, evidence = false) {
+  const [row]=await readRows(pool,[id],[customer],evidence)
+  return formatSnapshot(row)
 }
 
 type Subscription = { refresh:()=>void, close:()=>void }
@@ -86,9 +100,39 @@ export function tracking(app: FastifyInstance, pool: Pool, jwt: ReturnType<typeo
       await client.end().catch(()=>{})
     }
   }
+  // Batch synchronous notification fan-out. Each order/customer pair is authorized in SQL.
+  type PendingRead = {id:string,customer:string,result:ReturnType<typeof snapshot>,
+    resolve:(row:Row)=>void,reject:(error:unknown)=>void}
+  const reads = new Map<string,PendingRead>()
+  async function flushReads() {
+    const batch=[...reads.values()]
+    reads.clear()
+    try {
+      const rows=await readRows(pool,batch.map(r=>r.id),batch.map(r=>r.customer),false)
+      const byId=new Map(rows.map(row=>[row.id+':'+row.customer_id,row]))
+      for (const read of batch) {
+        const row=byId.get(read.id+':'+read.customer)
+        if (row) read.resolve(row)
+        else read.reject(new ApiError(404,'NOT_FOUND','Order not found'))
+      }
+    } catch (error) {
+      for (const read of batch) read.reject(error)
+    }
+  }
+  function read(id:string,customer:string) {
+    const key=id+':'+customer
+    const current=reads.get(key)
+    if (current) return current.result
+    const {promise,resolve,reject}=Promise.withResolvers<Row>()
+    const result=promise.then(formatSnapshot)
+    if (!reads.size) queueMicrotask(flushReads)
+    reads.set(key,{id,customer,result,resolve,reject})
+    return result
+  }
+  let ticks=0
   const reconcile = setInterval(()=>{
+    if (!listener || ++ticks%6===0) for (const stream of streams) stream.refresh()
     void listen()
-    for (const stream of streams) stream.refresh()
   },5000).unref()
   app.addHook('preClose',async ()=>{
     stopping = true
@@ -110,7 +154,7 @@ export function tracking(app: FastifyInstance, pool: Pool, jwt: ReturnType<typeo
     const { actor,expiresAt } = await jwt.session(request)
     requireRole(actor,'customer')
     const id = request.params.id.toLowerCase()
-    const load = ()=>snapshot(pool,id,actor.id)
+    const load = ()=>read(id,actor.id)
     let previous = await load()
     if (reply.raw.destroyed || stopping) return
     const customerKey='customer:'+actor.id

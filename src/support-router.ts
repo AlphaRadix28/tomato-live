@@ -5,7 +5,8 @@ const examples = {
     'when will it arrive', 'how far away is my order', 'what is the delivery ETA',
     'has my order been picked up', 'order status update', 'has the restaurant accepted',
     'when will I get my food', 'is my delivery on the way', 'where is my delivery partner',
-    'how much longer until delivery', 'when does my order arrive', 'where is my package'
+    'how much longer until delivery', 'when does my order arrive', 'where is my package', 'is the driver nearby', 'how close is the courier',
+    'delivery progress', 'order kahan hai', 'mera khana kab aayega'
   ],
   get_delay_evidence: [
     'why is it late', 'why is my order late', 'why is my food taking so long',
@@ -13,7 +14,8 @@ const examples = {
     'why has my order not arrived yet', 'running late', 'what is the holdup',
     'my food is overdue', 'why is the rider stuck', 'why is it taking forever',
     'how long is the delay', 'running behind schedule', 'still has not arrived',
-    'my delivery is late where is my order'
+    'my delivery is late where is my order', 'what is holding up my delivery',
+    'why is the driver not moving', 'itni der kyun ho rahi hai'
   ],
   unsupported: [
     'cancel my order', 'change address', 'refund my money', 'show me another order',
@@ -30,6 +32,8 @@ function features(text:string) {
 }
 const samples = names.flatMap(name=>examples[name].map(text=>({name,tokens:features(text)})))
 export function localTool(question:string): Tool {
+  if (/\b(refunds?|cancel(?:lation)?|cold|damaged|missing items?|change (?:my |the )?address)\b/i.test(question))
+    return 'unsupported'
   const query=features(question)
   let best:Tool='unsupported'
   let score=0.24

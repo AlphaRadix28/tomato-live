@@ -90,7 +90,7 @@ The [failure recovery test](results/failure.json) ignores two offers, retries ac
 
 Use [the Dockerfile](Dockerfile) for both processes. Set a shared DATABASE_URL, run `node src/migrate.ts` once, then run `node src/server.ts` and `node src/worker.ts` continuously. The API needs JWT_SECRET, PAYMENT_WEBHOOK_SECRET and the evaluation flag. Keep the API on one replica for local rate counters. Use an HTTPS proxy with streaming enabled and buffering disabled. The worker and the API both use PostgreSQL LISTEN. Provide a direct or session-capable database connection for each process.
 
-Run `ENABLE_EVAL_ACTORS=true npm run check:release -- https://your-host.example` to inspect the public contract. On your own isolated evaluation deployment, set the matching webhook secret privately and run `DEMO_ORIGIN=https://your-host.example npm run demo:tracking` to exercise the full journey. This creates synthetic records. Never deploy Studio. A healthy API alone does not prove the worker is running.
+Run `ENABLE_EVAL_ACTORS=true npm run check:release -- https://your-host.example` to inspect the public contract. On your own isolated evaluation deployment, set the matching webhook secret privately and run `DEMO_ORIGIN=https://your-host.example npm run demo:tracking` to exercise the full journey. This creates synthetic records. Never deploy Studio. On Render, enter the assessment-provided mock signing value in the web service’s private `PAYMENT_WEBHOOK_SECRET` setting before syncing the Blueprint. For an existing service, verify the value in Environment. Use an independent secret for any other deployment. Readiness returns HTTP 503 until a worker polls the queue and again if its heartbeat is over 20 seconds old.
 
 ## Feature status
 

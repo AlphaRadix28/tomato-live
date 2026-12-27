@@ -128,7 +128,7 @@ test('active stream closes at JWT expiry',async ()=>{
   assert.equal(await stream.next(),null)
 })
 
-test('seventh stream from one customer is throttled before the SSE handshake',async ()=>{
+test('seventh stream from one customer is throttled before the SSE handshake and six tabs share one update query',async t=>{
   const {id,url}=await order()
   const streams=[]
   for(let i=0;i<6;i++){
@@ -140,11 +140,13 @@ test('seventh stream from one customer is throttled before the SSE handshake',as
   assert.equal(res.status,429)
   assert.equal(res.headers.get('retry-after'),'5')
   assert.equal((await res.json()).error.code,'RATE_LIMITED')
+  const queries=t.mock.method(pool,'query')
   await pool.query("UPDATE orders SET status='CANCELLED' WHERE id=$1",[id])
   for(const stream of streams){
     assert.equal((await stream.next())?.data.status,'CANCELLED')
     assert.equal(await stream.next(),null)
   }
+  assert.equal(queries.mock.calls.filter(call=>String(call.arguments[0]).includes('JOIN unnest')).length,1)
 })
 
 test('paired route changes update ETA without a GPS ping or another customer address',async()=>{
@@ -160,12 +162,16 @@ test('paired route changes update ETA without a GPS ping or another customer add
     const direct=(await stream.next())!.data
     await pool.query('UPDATE orders SET after_order=$1 WHERE id=$2',[first.id,second.id])
     const paired=(await stream.next())!.data
-    assert.equal(paired.eta_minutes,direct.eta_minutes+1)
+    assert.equal(direct.eta_minutes,null)
+    assert.ok(direct.location)
+    assert.equal(paired.eta_minutes,14)
     assert.equal(paired.seen_at,direct.seen_at)
     assert.equal(JSON.stringify(paired).includes(first.id),false)
     assert.equal('dropoff' in paired,false)
     await pool.query('UPDATE orders SET after_order=NULL WHERE id=$1',[second.id])
     assert.equal((await stream.next())!.data.eta_minutes,direct.eta_minutes)
+    await pool.query("UPDATE orders SET status='DELIVERED' WHERE id=$1",[first.id])
+    assert.equal((await stream.next())!.data.eta_minutes,13)
     await pool.query("UPDATE orders SET status='DELIVERED' WHERE id=$1",[second.id])
     assert.equal((await stream.next())!.data.location,null)
     assert.equal(await stream.next(),null)

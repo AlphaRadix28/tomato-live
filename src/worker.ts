@@ -9,6 +9,7 @@ let pending = false
 let wake: (()=>void) | undefined
 let listener: Client | undefined
 let retryAt = 0
+let heartbeatDue = 0
 
 // Notifications shorten the wait. The durable queue and timed poll still handle
 // missed signals, delayed retries, expirations and database reconnections.
@@ -57,7 +58,12 @@ while (running) {
   try {
     if (!listener && Date.now()>=retryAt) void listen()
     pending=false
-    if (!await dispatchOne(pool) && running && !pending) await idle()
+    const worked = await dispatchOne(pool)
+    if (Date.now() >= heartbeatDue) {
+      await pool.query('UPDATE worker_health SET last_poll=clock_timestamp() WHERE singleton')
+      heartbeatDue = Date.now() + 5000
+    }
+    if (!worked && running && !pending) await idle()
   } catch (error) {
     console.error('Dispatch transaction rolled back',(error as {code?:string}).code)
     await wait(500)

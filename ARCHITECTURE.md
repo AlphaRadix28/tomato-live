@@ -35,6 +35,8 @@ Both processes share one Docker image. Apply migrations once with `node src/migr
 
 ## Orders and payment
 
+The worker records a heartbeat every five seconds after a completed queue poll. Readiness requires a heartbeat within 20 seconds. A failed job rolls back to a savepoint and keeps its queue entry with exponential retry delays capped at 64 seconds. Other due orders remain eligible.
+
 Order creation serializes retries by customer and idempotency key. A request hash detects changed input. The payment endpoint checks the raw body signature, timestamp and amount. A successful payment lets the restaurant advance PLACED → ACCEPTED → READY. Customers can cancel while placed. Restaurants and admins can cancel before pickup. Paid cancellations require manual refund review. If the restaurant was disabled between placement and payment, the webhook records the capture, cancels the order and flags it for review in one transaction. No automatic refund is issued.
 
 ## Concurrency and recovery
@@ -49,7 +51,7 @@ Optional batching serializes accepts for each rider and pairs compatible orders 
 
 ## Tracking and support
 
-A rider overwrites one indexed location every five seconds. Queries exclude points aged 60 seconds or more. PostgreSQL notifications trigger authorized SSE snapshots. A per-process index maps each order and rider to its subscribers, so a GPS ping only refreshes interested streams. Changes to a paired route also notify the second order. Periodic reads recover missed notifications. Reconnects get the current state. ETA uses remaining distance, a road factor of 1.25, a speed of 250 metres per minute and handling time. Stale positions and estimates disappear.
+A rider overwrites one indexed location every five seconds. Queries exclude points aged 60 seconds or more. PostgreSQL notifications trigger authorized SSE snapshots. A per-process index maps each order and rider to its subscribers, so a GPS ping only refreshes interested streams. Changes to a paired route also notify the second order. Each notification batches its subscribers’ authorized reads into one database query. Reconciliation runs every 30 seconds with a listener and retries every five seconds while disconnected. Reconnects get the current state. ETA uses remaining distance, a road factor of 1.25, a speed of 250 metres per minute and handling time. Stale positions and estimates disappear. An active rider carrying multiple orders with no known stop sequence still shares a fresh position, but ETA stays unavailable until the route is known.
 
 Support checks ownership before calling get_order_snapshot and, for delay questions, get_delay_evidence. The classifier selects the tool. The server renders the answer from verified facts and records delay categories for operations.
 

@@ -76,10 +76,10 @@ export async function buildApp(pool: Pool, enableEval = false) {
   app.get('/health/live', async () => ({ status: 'ok' }))
   app.get('/health/ready', async () => {
     try {
-      const result = await pool.query("SELECT postgis_version() FROM migrations WHERE name='007_route_updates.sql'")
+      const result = await pool.query("SELECT postgis_version() FROM worker_health WHERE last_poll > statement_timestamp() - interval '20 seconds'")
       if (result.rowCount) return { status: 'ready' }
     } catch { /* Hide database details from public probes. */ }
-    throw new ApiError(503, 'NOT_READY', 'Database or migrations unavailable')
+    throw new ApiError(503, 'NOT_READY', 'Database or dispatch worker unavailable')
   })
   actors(app, pool, jwt, enableEval)
   locations(app, pool, jwt)
