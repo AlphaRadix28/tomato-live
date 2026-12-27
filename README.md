@@ -96,6 +96,4 @@ Run `ENABLE_EVAL_ACTORS=true npm run check:release -- https://your-host.example`
 
 JWT roles, idempotent orders, signed payments, location ingestion, asynchronous dispatch, live tracking, grounded support and per-account limits have local integration coverage. Set `ENABLE_BATCHING=true` on the API or `ENABLE_SURGE=true` on workers to enable optional routing policies. Both default off. The dashboard uses schematic positions. Support uses a local intent classifier by default. The optional external model and hosted performance remain unverified.
 
-## AI usage log
 
-Codex generated and revised the architecture, implementation, tests and documentation. Verification included PostGIS integration tests, browser workflows, simulated traffic and a local Docker rehearsal.
