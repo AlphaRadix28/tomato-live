@@ -76,7 +76,7 @@ The response contains two-hour tokens. Paste a token into Swagger's Authorize di
 | `npm run simulate -- failure` | Missed offers, retries, GPS silence and worker restart |
 | `npm run check:release -- https://your-host.example` | Anonymous health, docs, route contract and private dashboard boundary |
 
-Simulation needs local PostGIS with permission to create schemas. Each run starts its own HTTP listener and two workers. Reports go to `docs/run-*.json`. Set ENABLE_EVAL_ACTORS to match the target when checking a release.
+Simulation reports include absolute error in minutes between the first available ETA and delivery. Simulated movement is accelerated, so this measures the instrumentation and cannot establish real-world ETA accuracy. Calibrate the estimate with actual delivery observations and road travel times. Simulation needs local PostGIS with permission to create schemas. Each run starts its own HTTP listener and two workers. Reports go to `docs/run-*.json`. Set ENABLE_EVAL_ACTORS to match the target when checking a release.
 
 ## Local results
 

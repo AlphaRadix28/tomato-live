@@ -30,6 +30,7 @@ export async function run(base:string, db:Pool, name:string, config:typeof stand
   const codes:Record<string,number>={}
   const times:number[]=[]
   const gps:number[]=[]
+  const etaErrors:number[]=[]
   const streams:Promise<void>[]=[]
   const destinations=new Map<string,Point>()
   const ignored=new Set<string>()
@@ -84,13 +85,20 @@ export async function run(base:string, db:Pool, name:string, config:typeof stand
     await status(id,store,'ACCEPTED')
     const stream=await subscribe(base+'/api/orders/'+id+'/track',customer.token,limit+10000)
     streams.push((async()=>{
+      let firstEta: {predicted:number} | undefined
       try {
         while(true) {
           const frame=await stream.next()
           if(!frame) throw new Error('early SSE close')
           if(frame.data.id!==id) throw new Error('wrong stream')
           if(frame.event==='location' && frame.data.seen_at) times.push(Date.now()-Date.parse(frame.data.seen_at))
-          if(frame.data.status==='DELIVERED') {terminalStreams++;break}
+          if(frame.data.status==='DELIVERED') {
+            if(firstEta) etaErrors.push(Math.abs(firstEta.predicted-Date.now())/60000)
+            terminalStreams++
+            break
+          }
+          if(!firstEta && typeof frame.data.eta_minutes==='number')
+            firstEta={predicted:Date.now()+frame.data.eta_minutes*60000}
         }
       } finally { await stream.close() }
     })().catch(record))
@@ -190,7 +198,7 @@ export async function run(base:string, db:Pool, name:string, config:typeof stand
   const final=await counts(db)
   const history=await audit(db)
   return {started,results:{batching:process.env.ENABLE_BATCHING==='true',surge:process.env.ENABLE_SURGE==='true',batches,submitted,atWindow,final,elapsedSeconds,terminalStreams,pings,
-    pingHttpMs:latency(gps),pingToStreamMs:latency(times),maxSampledLockWaiters:lockWaiters,
+    etaAbsoluteErrorMinutes:latency(etaErrors), pingHttpMs:latency(gps),pingToStreamMs:latency(times),maxSampledLockWaiters:lockWaiters,
     maxSampledOverdueMs:Math.round(oldestDueMs),...history,ignored:ignored.size,retries,
     restarted,offlineObserved,codes,errors}}
 }
