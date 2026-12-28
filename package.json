@@ -20,7 +20,8 @@
     "test": "node --env-file-if-exists=.env --test tests/*.test.ts",
     "typecheck": "tsc --noEmit",
     "studio": "node --env-file-if-exists=.env scripts/studio.ts",
-    "check:release": "node --env-file-if-exists=.env scripts/check-release.ts"
+    "check:release": "node --env-file-if-exists=.env scripts/check-release.ts",
+    "measure:eta": "node --env-file-if-exists=.env scripts/measure-eta.ts"
   },
   "dependencies": {
     "@fastify/rate-limit": "10.3.0",

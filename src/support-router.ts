@@ -17,7 +17,9 @@ const examples = {
     'how long is the delay', 'running behind schedule', 'still has not arrived',
     'my delivery is late where is my order', 'what is holding up my delivery',
     'why is the driver not moving', 'itni der kyun ho rahi hai',
-    'my food should have arrived by now', 'my order was supposed to arrive already'
+    'my food should have arrived by now', 'my order was supposed to arrive already',
+    'order is past the promised time', 'what caused my delivery to be held up',
+    'i have been waiting ages for my meal'
   ],
   unsupported: [
     'cancel my order', 'change address', 'refund my money', 'show me another order',
@@ -34,7 +36,7 @@ function features(text:string) {
 }
 const samples = names.flatMap(name=>examples[name].map(text=>({name,tokens:features(text)})))
 export function localTool(question:string): Tool {
-  if (/\b(refunds?|cancel(?:lation)?|cold|damaged|missing items?|(?:call|contact|message|phone) (?:my |the )?(?:rider|driver|courier)|change (?:my |the )?address)\b/i.test(question))
+  if (/\b(refunds?|cancel(?:lation)?|cold|damaged|missing items?|weather|money back|incorrect meal|(?:call|contact|message|phone) (?:my |the )?(?:rider|driver|courier|restaurant)|(?:change|update) (?:my |the )?(?:delivery )?address)\b/i.test(question))
     return 'unsupported'
   const query=features(question)
   let best:Tool='unsupported'

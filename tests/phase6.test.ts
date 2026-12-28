@@ -50,6 +50,28 @@ test('local intent model routes both intents and rejects unrelated topics',()=>{
   assert.equal(localTool('Can you change my address?'),'unsupported')
 })
 
+test('support understands paraphrased questions and rejects unrelated requests',()=>{
+  const cases:Record<string,string[]> = {
+    get_order_snapshot:[
+      'Where has my delivery reached?', 'Can I see where my courier is?',
+      'Is my food on its way?', 'How soon will dinner arrive?',
+      'Has the restaurant finished preparing?', 'Where is the person delivering my meal?'
+    ],
+    get_delay_evidence:[
+      'Why is my delivery taking longer than expected?', 'My order is past its promised time',
+      'What caused my pizza to be held up?', 'Why is the courier not moving?',
+      'I have been waiting ages for dinner', 'My order has not turned up yet'
+    ],
+    unsupported:[
+      'Can I add a drink?', 'The meal is incorrect', 'I want my money back',
+      'What is the weather?', 'Can I update my delivery address?', 'Call the restaurant for me'
+    ]
+  }
+  for (const [expected,questions] of Object.entries(cases)) {
+    for (const question of questions) assert.equal(localTool(question),expected,question)
+  }
+})
+
 test('order ownership, strict validation, unknown delays and prompt-supplied claims',async()=>{
   const id=await create()
   assert.equal((await ask(id,where,other)).statusCode,404)

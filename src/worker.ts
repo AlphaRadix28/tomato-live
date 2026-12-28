@@ -62,6 +62,10 @@ while (running) {
     if (Date.now() >= heartbeatDue) {
       await pool.query('UPDATE worker_health SET last_poll=clock_timestamp() WHERE singleton')
       heartbeatDue = Date.now() + 5000
+      const {rows:[failures]} = await pool.query(`SELECT count(*)::int AS jobs,
+        COALESCE(floor(extract(epoch FROM clock_timestamp()-min(first_failed_at))),0)::int AS oldest_seconds
+        FROM dispatch_jobs WHERE failure_count>=2`)
+      if (failures.jobs) console.error(JSON.stringify({event:'dispatch_failures',...failures}))
     }
     if (!worked && running && !pending) await idle()
   } catch (error) {

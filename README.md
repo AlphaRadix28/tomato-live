@@ -86,6 +86,20 @@ The [capacity test](results/saturation.json) held deliveries until all 200 slots
 
 The [failure recovery test](results/failure.json) ignores two offers, retries acknowledgements, takes one rider offline and restarts a worker. Run it with `npm run simulate -- failure`. To observe a single 30-second timeout, run `npm run demo:dispatch` against an isolated API and worker.
 
+## Live lifecycle evidence
+
+On 28 December 2026, the automated tracking journey passed against the Render deployment. It created synthetic actors and orders, verified the payment gate and replay rejection, accepted an offer, tracked pickup and location updates, observed a 60-second GPS expiry, recovered after a fresh ping, and reached DELIVERED. This is a single journey. The 300-order report above measures local performance. A live concurrent load report was not available for review.
+
+## Operations
+
+`GET /api/admin/dispatch-health` requires an admin bearer token. It reports `failing_jobs`, `repeatedly_failing_jobs`, `oldest_failure_seconds` and `max_failures` for jobs still awaiting recovery. The first failure time and failure count reset after a successful attempt, including a normal no-candidate outcome. Jobs removed after assignment or cancellation no longer appear. Workers also log a `dispatch_failures` event every five seconds while any job has failed at least twice. Check logs and the admin endpoint when repeated failures persist. Worker readiness measures polling and database access separately.
+
+## ETA calibration
+
+Tracking reports an estimate from geography distance, road factor, speed and handling time. Defaults use a 1.25 road factor, 250 metres per minute, three minutes for pickup and one minute per handoff. Operators may set `ETA_ROAD_FACTOR` (1–4), `ETA_SPEED_METERS_PER_MINUTE` (25–1500), `ETA_PICKUP_MINUTES` (0–60), and `ETA_HANDOFF_MINUTES` (0–60) on the API process, then restart it. Invalid values fail startup. Pick values using observed deliveries. No live traffic or road-routing provider is configured.
+
+To measure a real delivery, set `DEMO_ORIGIN`, `ETA_ORDER_ID` and `ETA_CUSTOMER_TOKEN` as environment variables and run `npm run measure:eta` before delivery. It reports first-prediction error and mean absolute error in minutes after DELIVERED. The result uses client receipt time as the delivery timestamp, and multiple stream updates from one order are correlated. Compare many separate real deliveries before tuning. The accelerated simulator is unsuitable for real-world calibration.
+
 ## Deployment checks
 
 Use [the Dockerfile](Dockerfile) for both processes. Set a shared DATABASE_URL, run `node src/migrate.ts` once, then run `node src/server.ts` and `node src/worker.ts` continuously. The API needs JWT_SECRET, PAYMENT_WEBHOOK_SECRET and the evaluation flag. Keep the API on one replica for local rate counters. Use an HTTPS proxy with streaming enabled and buffering disabled. The worker and the API both use PostgreSQL LISTEN. Provide a direct or session-capable database connection for each process.
@@ -94,6 +108,6 @@ Run `ENABLE_EVAL_ACTORS=true npm run check:release -- https://your-host.example`
 
 ## Feature status
 
-JWT roles, idempotent orders, signed payments, location ingestion, asynchronous dispatch, live tracking, grounded support and per-account limits have local integration coverage. Set `ENABLE_BATCHING=true` on the API or `ENABLE_SURGE=true` on workers to enable optional routing policies. Both default off. The dashboard uses schematic positions. Support uses a local intent classifier by default. The optional external model and hosted performance remain unverified.
+JWT roles, idempotent orders, signed payments, location ingestion, asynchronous dispatch, live tracking, grounded support and per-account limits have local integration coverage. Set `ENABLE_BATCHING=true` on the API or `ENABLE_SURGE=true` on workers to enable optional routing policies. Both default off. The dashboard uses schematic positions. Support uses a local intent classifier by default. The optional external model remains unverified with a real provider. The hosted lifecycle was checked; live load-test results have not been independently reviewed.
 
 

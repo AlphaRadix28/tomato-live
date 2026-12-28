@@ -2,10 +2,23 @@ import { Client, type Pool } from 'pg'
 import type { FastifyInstance } from 'fastify'
 import { ApiError, requireRole, type auth } from './auth.ts'
 
+function etaSetting(name:string, fallback:number, min:number, max:number) {
+  const raw=process.env[name]
+  if (raw === undefined || raw === '') return fallback
+  const value=Number(raw)
+  if (!Number.isFinite(value) || value<min || value>max) throw new Error('Invalid '+name)
+  return value
+}
+
+const roadFactor=etaSetting('ETA_ROAD_FACTOR',1.25,1,4)
+const speed=etaSetting('ETA_SPEED_METERS_PER_MINUTE',250,25,1500)
+const pickupMinutes=etaSetting('ETA_PICKUP_MINUTES',3,0,60)
+const handoffMinutes=etaSetting('ETA_HANDOFF_MINUTES',1,0,60)
+
 type Row = {
   id: string, customer_id:string, status: string, total: number, paid: boolean, rider_id: string | null,
   seen_at: Date | null, remaining_ms: number | null, revision: string | null,
-  lat: number | null, lng: number | null, metres: number | null
+  lat: number | null, lng: number | null, metres: number | null, has_prior: boolean
   as_of: Date, promised_at: Date | null, ready_at: Date | null,
   accepted_at: Date | null, assigned_at: Date | null
 }
@@ -19,6 +32,7 @@ async function readRows(pool: Pool, ids: string[], customers: string[], evidence
       CASE WHEN $3 AND o.status='READY' THEN (SELECT accepted_at FROM offers
         WHERE order_id=o.id AND state='ASSIGNED') END AS assigned_at,
       CASE WHEN o.status IN ('READY','PICKED_UP') THEN o.rider_id END AS rider_id,
+      (prior.id IS NOT NULL) AS has_prior,
       l.seen_at,l.revision,ST_Y(l.point::geometry) AS lat,ST_X(l.point::geometry) AS lng,
       greatest(0,ceil(extract(epoch FROM l.seen_at + interval '60 seconds' - statement_timestamp())*1000))::int AS remaining_ms,
       CASE WHEN EXISTS (SELECT FROM orders other WHERE other.rider_id=o.rider_id
@@ -29,7 +43,7 @@ async function readRows(pool: Pool, ids: string[], customers: string[], evidence
              (CASE WHEN o.status='READY' OR prior.status='READY'
                THEN ST_Distance(l.point,o.pickup,false)+ST_Distance(o.pickup,prior.dropoff,false)
                ELSE ST_Distance(l.point,prior.dropoff,false) END)
-             +ST_Distance(prior.dropoff,o.dropoff,false)+200
+             +ST_Distance(prior.dropoff,o.dropoff,false)
            WHEN o.status='READY' THEN ST_Distance(l.point,o.pickup,false)+ST_Distance(o.pickup,o.dropoff,false)
            ELSE ST_Distance(l.point,o.dropoff,false) END AS metres
     FROM orders o JOIN actors a ON a.id=o.customer_id AND a.enabled AND a.role='customer'
@@ -48,7 +62,7 @@ function formatSnapshot(row:Row | undefined) {
     seen_at:row.seen_at, stale:!!row.rider_id && !fresh,
     location:fresh ? {lat:row.lat,lng:row.lng} : null,
     eta_minutes:fresh && row.metres !== null
-      ? Math.ceil(row.metres * 1.25 / 250) + (row.status==='READY' ? 3 : 1) : null
+      ? Math.ceil(row.metres * roadFactor / speed + (row.status==='READY' ? pickupMinutes : handoffMinutes) + (row.has_prior ? handoffMinutes : 0)) : null
   }
   const {as_of,promised_at,ready_at,accepted_at,assigned_at}=row
   return {data, revision:row.revision, remaining:row.remaining_ms,
@@ -145,7 +159,7 @@ export function tracking(app: FastifyInstance, pool: Pool, jwt: ReturnType<typeo
     exposeHeadRoute:false,
     schema:{
       summary:'Subscribe to your order via Server-Sent Events',
-      description:'Bearer-authenticated stream. Each connection starts with a snapshot. Status, location and stale events carry the current order, location, seen_at, stale and eta_minutes. Reconnect for a fresh snapshot. Terminal orders close the stream.',
+      description:'Bearer-authenticated stream. Each connection starts with a snapshot. Status, location and stale events carry the current order, location, seen_at, stale and eta_minutes. ETA is an estimate using distance and configured speed, with no live traffic data. Reconnect for a fresh snapshot. Terminal orders close the stream.',
       security:[{bearer:[]}],
       params:{type:'object',required:['id'],properties:{id:{type:'string',format:'uuid'}}},
       response:{200:{description:'Private order stream',content:{'text/event-stream':{schema:{type:'string'}}}}}

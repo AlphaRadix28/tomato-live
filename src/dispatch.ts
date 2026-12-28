@@ -21,11 +21,14 @@ export function dispatchOne(pool: Pool) {
     if (!order) return false
     await db.query('SAVEPOINT dispatch_attempt')
     try {
-      return await processOrder(db,order)
+      const result=await processOrder(db,order)
+      await db.query('UPDATE dispatch_jobs SET failure_count=0,first_failed_at=NULL WHERE order_id=$1 AND first_failed_at IS NOT NULL',[order.id])
+      return result
     } catch (error) {
       // Keep the order lock while undoing partial offers and scheduling the retry.
       await db.query('ROLLBACK TO SAVEPOINT dispatch_attempt')
       await db.query(`UPDATE dispatch_jobs SET attempts=attempts+1,last_reason='DISPATCH_ERROR',
+        failure_count=failure_count+1,first_failed_at=COALESCE(first_failed_at,clock_timestamp()),
         due_at=clock_timestamp()+make_interval(secs=>1<<LEAST(attempts,6)) WHERE order_id=$1`,[order.id])
       console.error('Dispatch job deferred',order.id,(error as {code?:string}).code)
       return true

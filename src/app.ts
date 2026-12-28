@@ -4,7 +4,7 @@ import swagger from '@fastify/swagger'
 import swaggerUI from '@fastify/swagger-ui'
 import rateLimit from '@fastify/rate-limit'
 import type { Pool } from 'pg'
-import { ApiError, auth } from './auth.ts'
+import { ApiError, auth, requireRole } from './auth.ts'
 import { actors } from './actors.ts'
 import { orders } from './orders.ts'
 import { payments } from './payments.ts'
@@ -80,6 +80,19 @@ export async function buildApp(pool: Pool, enableEval = false) {
       if (result.rowCount) return { status: 'ready' }
     } catch { /* Hide database details from public probes. */ }
     throw new ApiError(503, 'NOT_READY', 'Database or dispatch worker unavailable')
+  })
+  app.get('/api/admin/dispatch-health', {
+    schema: {summary:'Dispatch failures awaiting retry', security:[{bearer:[]}]}
+  }, async request => {
+    const actor=await jwt.authenticate(request)
+    requireRole(actor,'admin')
+    const {rows:[health]}=await pool.query(`
+      SELECT count(*)::int AS failing_jobs,
+        count(*) FILTER (WHERE failure_count >= 2)::int AS repeatedly_failing_jobs,
+        COALESCE(floor(extract(epoch FROM clock_timestamp()-min(first_failed_at))),0)::int AS oldest_failure_seconds,
+        COALESCE(max(failure_count),0)::int AS max_failures
+      FROM dispatch_jobs WHERE first_failed_at IS NOT NULL`)
+    return health
   })
   actors(app, pool, jwt, enableEval)
   locations(app, pool, jwt)

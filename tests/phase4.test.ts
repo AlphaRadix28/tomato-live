@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { buildApp } from '../src/app.ts'
 import { dispatchOne } from '../src/dispatch.ts'
+import { auth } from '../src/auth.ts'
 import { isolatedDatabase } from './isolated.ts'
 
 process.env.JWT_SECRET = randomUUID()
@@ -151,6 +152,22 @@ test('a failed worker rolls back the reservation and another worker can recover 
     assert.equal(await dispatchOne(pool),true)
     assert.equal((await pool.query('SELECT 1 FROM offers')).rowCount,0)
     assert.equal((await pool.query('SELECT 1 FROM dispatch_jobs WHERE order_id=$1 AND due_at>now() AND attempts=1',[id])).rowCount,1)
+    await pool.query("UPDATE dispatch_jobs SET due_at=now(),first_failed_at=now()-interval '45 seconds' WHERE order_id=$1",[id])
+    assert.equal(await dispatchOne(pool),true)
+    const {rows:[admin]}=await pool.query("INSERT INTO actors(role) VALUES ('admin') RETURNING id,role")
+    try {
+      const url='/api/admin/dispatch-health'
+      assert.equal((await app.inject({url})).statusCode,401)
+      assert.equal((await app.inject({url,headers:headers(customer)})).statusCode,403)
+      const token=await auth(pool).sign(admin)
+      const response=await app.inject({url,headers:{authorization:'Bearer '+token}})
+      assert.equal(response.statusCode,200)
+      const stats=response.json()
+      assert.equal(stats.failing_jobs,1)
+      assert.equal(stats.repeatedly_failing_jobs,1)
+      assert.equal(stats.max_failures,2)
+      assert.ok(stats.oldest_failure_seconds>=45)
+    } finally { await pool.query('DELETE FROM actors WHERE id=$1',[admin.id]) }
   } finally {
     await pool.query('ALTER TABLE order_events DROP CONSTRAINT simulate_failure')
   }
